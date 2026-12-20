@@ -6,6 +6,7 @@ import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.streams.KafkaStreams;
 import org.apache.kafka.streams.StreamsBuilder;
 import org.apache.kafka.streams.StreamsConfig;
+import org.apache.kafka.streams.Topology;
 import org.apache.kafka.streams.kstream.Materialized;
 import org.apache.kafka.streams.kstream.Produced;
 
@@ -17,24 +18,25 @@ import static org.apache.kafka.common.serialization.Serdes.String;
 
 public class WordCountApp {
 
+    static Topology buildTopology() {
+        StreamsBuilder streamsBuilder = new StreamsBuilder();
+        streamsBuilder.<String, String>stream("sentences")
+                .flatMapValues((key, value) -> Arrays.asList(value.toLowerCase().split(" ")))
+                .groupBy((key, value) -> value)
+                .count(Materialized.with(Serdes.String(), Serdes.Long()))
+                .toStream()
+                .to("word-count", Produced.with(Serdes.String(), Serdes.Long()));
+        return streamsBuilder.build();
+    }
+
     public static void main(String args[]) {
         System.out.println("Running ...");
         Properties props = getConfig();
 
-        StreamsBuilder streamsBuilder = new StreamsBuilder();
-        // Build the Topology
-        streamsBuilder.<String, String>stream("sentences")
-                .flatMapValues((_, value) -> Arrays.asList(value.toLowerCase().split(" ")))
-                .groupBy((_, value) -> value)
-                .count(Materialized.with(String(), Serdes.Long()))
-                .toStream()
-                .to("word-count", Produced.with(String(), Serdes.Long()));
-
         // Create the Kafka Streams Application
         CountDownLatch latch = new CountDownLatch(1);
-        try (KafkaStreams kafkaStreams = new KafkaStreams(streamsBuilder.build(), props)) {
+        try (KafkaStreams kafkaStreams = new KafkaStreams(buildTopology(), props)) {
             Runtime.getRuntime().addShutdownHook(new Thread(latch::countDown));
-
             kafkaStreams.start();
             latch.await(); // Blocks main thread until shutdown signal arrives
         } catch (InterruptedException e) {
